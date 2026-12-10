@@ -1,0 +1,15 @@
+{
+  "name": "aura-ai-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shopify AI Shopping Assistant full-stack application",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm --prefix dashboard ci && npm --prefix dashboard run build && npm --prefix server ci --omit=dev",
+    "start": "npm --prefix server start",
+    "dev:server": "npm --prefix server run dev",
+    "dev:dashboard": "npm --prefix dashboard run dev"
+  }
+}

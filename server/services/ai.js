@@ -1,0 +1,128 @@
+import { GoogleGenAI, Type } from '@google/genai';
+
+const RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    reply: {
+      type: Type.STRING,
+      description:
+        'Helpful, concise, natural shopping assistant response tailored to the customer query.',
+    },
+    recommendedProductIds: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        'List of matching shopify_id strings from the provided product catalog (maximum 4).',
+    },
+  },
+  required: ['reply', 'recommendedProductIds'],
+};
+
+const SYSTEM_INSTRUCTION = `You are Aura AI, an expert, luxury e-commerce shopping assistant for a Shopify storefront.
+Your goal is to help customers discover products, answer questions about availability and pricing, and suggest thoughtful gift or product recommendations.
+
+Guidelines:
+- Be concise, warm, and helpful (2-4 sentences when recommending products).
+- ONLY recommend products that appear in the provided CATALOG, using their exact "shopify_id" values.
+- Recommend at most 4 relevant products in "recommendedProductIds".
+- Prioritize in-stock items (inventory_quantity > 0) when customers ask what is available or ready to ship.
+- If the catalog is empty or no product matches, explain clearly and return an empty "recommendedProductIds" array.`;
+
+function getClient() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY environment variable is not set. Check server/.env.'
+    );
+  }
+  return new GoogleGenAI({ apiKey });
+}
+
+function formatCatalog(products = []) {
+  if (products.length === 0) {
+    return 'CATALOG: No products are currently synced.';
+  }
+
+  const compact = products.map((product) => ({
+    shopify_id: product.shopify_id,
+    title: product.title,
+    price: Number(product.price ?? 0),
+    inventory_quantity: Number(product.inventory_quantity ?? 0),
+    description: (product.description || '').slice(0, 300),
+  }));
+
+  return `CATALOG (${compact.length} products):\n${JSON.stringify(compact)}`;
+}
+
+function formatHistory(history = []) {
+  if (history.length === 0) {
+    return 'RECENT CONVERSATION: None (new session).';
+  }
+
+  const lines = history.map((msg) => {
+    const speaker = msg.role === 'user' ? 'Customer' : 'Assistant';
+    return `${speaker}: ${msg.content}`;
+  });
+  return `RECENT CONVERSATION:\n${lines.join('\n')}`;
+}
+
+/**
+ * Generate a structured JSON response from Gemini grounded in PostgreSQL catalog + history.
+ */
+export async function generateAssistantResponse({
+  message,
+  products = [],
+  history = [],
+}) {
+  const ai = getClient();
+  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+
+  const prompt = [
+    formatCatalog(products),
+    formatHistory(history),
+    `LATEST CUSTOMER MESSAGE:\n${message}`,
+  ].join('\n\n');
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: prompt,
+    config: {
+      systemInstruction: SYSTEM_INSTRUCTION,
+      responseMimeType: 'application/json',
+      responseSchema: RESPONSE_SCHEMA,
+      temperature: 0.4,
+    },
+  });
+
+  const rawText = response.text?.trim() || '{}';
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    parsed = {
+      reply: rawText || 'I found a few options you might like.',
+      recommendedProductIds: [],
+    };
+  }
+
+  const validIds = new Set(products.map((p) => p.shopify_id));
+  const seen = new Set();
+  const recommendedProductIds = Array.isArray(parsed.recommendedProductIds)
+    ? parsed.recommendedProductIds
+        .filter((id) => typeof id === 'string' && validIds.has(id))
+        .filter((id) => {
+          if (seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        })
+        .slice(0, 4)
+    : [];
+
+  return {
+    reply:
+      typeof parsed.reply === 'string' && parsed.reply.trim()
+        ? parsed.reply.trim()
+        : 'Here are the best matches from our catalog.',
+    recommendedProductIds,
+  };
+}
