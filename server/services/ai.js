@@ -25,7 +25,7 @@ Guidelines:
 - Be concise, warm, and helpful (2-4 sentences when recommending products).
 - ONLY recommend products that appear in the provided CATALOG, using their exact "shopify_id" values.
 - Recommend at most 4 relevant products in "recommendedProductIds".
-- Prioritize in-stock items (inventory_quantity > 0) when customers ask what is available or ready to ship.
+- Prioritize in-stock items (stock > 0) when customers ask what is available or ready to ship.
 - If the catalog is empty or no product matches, explain clearly and return an empty "recommendedProductIds" array.`;
 
 function getClient() {
@@ -43,13 +43,19 @@ function formatCatalog(products = []) {
     return 'CATALOG: No products are currently synced.';
   }
 
-  const compact = products.map((product) => ({
-    shopify_id: product.shopify_id,
-    title: product.title,
-    price: Number(product.price ?? 0),
-    inventory_quantity: Number(product.inventory_quantity ?? 0),
-    description: (product.description || '').slice(0, 300),
-  }));
+  const compact = products.map((product) => {
+    const item = {
+      shopify_id: product.shopify_id,
+      title: product.title,
+      price: Number(product.price ?? 0),
+      stock: Number(product.inventory_quantity ?? 0),
+    };
+    const desc = (product.description || '').trim();
+    if (desc) {
+      item.description = desc.slice(0, 160);
+    }
+    return item;
+  });
 
   return `CATALOG (${compact.length} products):\n${JSON.stringify(compact)}`;
 }
@@ -67,17 +73,27 @@ function formatHistory(history = []) {
 }
 
 const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];
+const GEMINI_REQUEST_TIMEOUT_MS = 12_000;
 
 function isTransientError(error) {
   const status = error?.status ?? error?.code;
+  const name = error?.name || '';
   const msg = String(error?.message || '');
   return (
     status === 503 ||
     status === 429 ||
-    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|ETIMEDOUT|fetch failed/i.test(
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|ETIMEDOUT|fetch failed|AbortError|TimeoutError|aborted|timed out/i.test(
       msg
     )
   );
+}
+
+function isThinkingConfigUnsupported(error) {
+  const status = error?.status ?? error?.code;
+  const msg = String(error?.message || '');
+  return status === 400 || /INVALID_ARGUMENT|thinking/i.test(msg);
 }
 
 function getCandidateModels() {
@@ -85,30 +101,44 @@ function getCandidateModels() {
   return [...new Set([primary, ...FALLBACK_MODELS])];
 }
 
+async function callModel(ai, model, prompt, useMinimalThinking) {
+  const config = {
+    systemInstruction: SYSTEM_INSTRUCTION,
+    responseMimeType: 'application/json',
+    responseSchema: RESPONSE_SCHEMA,
+    temperature: 0.4,
+    maxOutputTokens: 320,
+    abortSignal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
+    ...(useMinimalThinking ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}),
+  };
+
+  return ai.models.generateContent({
+    model,
+    contents: prompt,
+    config,
+  });
+}
+
 async function generateWithFallback(ai, prompt) {
   const models = getCandidateModels();
   let lastError;
 
   for (const model of models) {
+    let useMinimalThinking = true;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        return await ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: {
-            systemInstruction: SYSTEM_INSTRUCTION,
-            responseMimeType: 'application/json',
-            responseSchema: RESPONSE_SCHEMA,
-            temperature: 0.4,
-          },
-        });
+        return await callModel(ai, model, prompt, useMinimalThinking);
       } catch (error) {
         lastError = error;
+        if (useMinimalThinking && isThinkingConfigUnsupported(error)) {
+          useMinimalThinking = false;
+          continue;
+        }
         if (!isTransientError(error)) {
           throw error;
         }
         if (attempt === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 800));
+          await new Promise((resolve) => setTimeout(resolve, 600));
         }
       }
     }

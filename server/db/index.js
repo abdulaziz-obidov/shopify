@@ -92,7 +92,33 @@ export async function upsertProducts(products) {
     client.release();
   }
 
-  return getAllProducts();
+  invalidateProductsCache();
+  return getCachedProducts();
+}
+
+const PRODUCTS_CACHE_TTL_MS = 60_000;
+let productsCache = { data: null, expiresAt: 0 };
+
+/**
+ * Clear the in-memory product catalog cache.
+ */
+export function invalidateProductsCache() {
+  productsCache = { data: null, expiresAt: 0 };
+}
+
+/**
+ * Return synced products from a short-lived in-memory cache (60s TTL).
+ */
+export async function getCachedProducts() {
+  if (productsCache.data && Date.now() < productsCache.expiresAt) {
+    return productsCache.data;
+  }
+  const rows = await getAllProducts();
+  productsCache = {
+    data: rows,
+    expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
+  };
+  return rows;
 }
 
 /**

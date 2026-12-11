@@ -3,7 +3,7 @@ import { Router } from 'express';
 import {
   getAllProducts,
   getAnalytics,
-  getProductsByShopifyIds,
+  getCachedProducts,
   getRecentSessionMessages,
   query as dbQuery,
   saveChatMessage,
@@ -62,28 +62,30 @@ router.post('/chat', async (req, res, next) => {
         ? req.body.sessionId.trim()
         : crypto.randomUUID();
 
-    // Load catalog and prior history before saving the current turn so it isn't duplicated in history.
+    // Load cached catalog and prior history before saving the current turn so it isn't duplicated in history.
     const [allProducts, history] = await Promise.all([
-      getAllProducts(),
+      getCachedProducts(),
       getRecentSessionMessages(sessionId, 8),
     ]);
 
-    await saveChatMessage({
-      sessionId,
-      role: 'user',
-      content: message,
-      recommendedProductIds: [],
-    });
+    const [, { reply, recommendedProductIds }] = await Promise.all([
+      saveChatMessage({
+        sessionId,
+        role: 'user',
+        content: message,
+        recommendedProductIds: [],
+      }),
+      generateAssistantResponse({
+        message,
+        products: allProducts,
+        history,
+      }),
+    ]);
 
-    const { reply, recommendedProductIds } = await generateAssistantResponse({
-      message,
-      products: allProducts,
-      history,
-    });
-
-    const recommendedProducts = await getProductsByShopifyIds(
-      recommendedProductIds
-    );
+    const productsById = new Map(allProducts.map((p) => [p.shopify_id, p]));
+    const recommendedProducts = recommendedProductIds
+      .map((id) => productsById.get(id))
+      .filter(Boolean);
 
     await saveChatMessage({
       sessionId,
