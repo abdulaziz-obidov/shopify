@@ -66,6 +66,62 @@ function formatHistory(history = []) {
   return `RECENT CONVERSATION:\n${lines.join('\n')}`;
 }
 
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];
+
+function isTransientError(error) {
+  const status = error?.status ?? error?.code;
+  const msg = String(error?.message || '');
+  return (
+    status === 503 ||
+    status === 429 ||
+    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|ETIMEDOUT|fetch failed/i.test(
+      msg
+    )
+  );
+}
+
+function getCandidateModels() {
+  const primary = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+  return [...new Set([primary, ...FALLBACK_MODELS])];
+}
+
+async function generateWithFallback(ai, prompt) {
+  const models = getCandidateModels();
+  let lastError;
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction: SYSTEM_INSTRUCTION,
+            responseMimeType: 'application/json',
+            responseSchema: RESPONSE_SCHEMA,
+            temperature: 0.4,
+          },
+        });
+      } catch (error) {
+        lastError = error;
+        if (!isTransientError(error)) {
+          throw error;
+        }
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+        }
+      }
+    }
+  }
+
+  const busyError = new Error(
+    'AI assistant is temporarily busy. Please try again in a few seconds.'
+  );
+  busyError.status = 503;
+  busyError.cause = lastError;
+  throw busyError;
+}
+
 /**
  * Generate a structured JSON response from Gemini grounded in PostgreSQL catalog + history.
  */
@@ -75,7 +131,6 @@ export async function generateAssistantResponse({
   history = [],
 }) {
   const ai = getClient();
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
   const prompt = [
     formatCatalog(products),
@@ -83,16 +138,7 @@ export async function generateAssistantResponse({
     `LATEST CUSTOMER MESSAGE:\n${message}`,
   ].join('\n\n');
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      systemInstruction: SYSTEM_INSTRUCTION,
-      responseMimeType: 'application/json',
-      responseSchema: RESPONSE_SCHEMA,
-      temperature: 0.4,
-    },
-  });
+  const response = await generateWithFallback(ai, prompt);
 
   const rawText = response.text?.trim() || '{}';
   let parsed;

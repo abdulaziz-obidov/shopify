@@ -70,6 +70,7 @@
   const STYLES = `
     :host {
       all: initial;
+      display: block !important;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       color: #f4f5f7;
     }
@@ -81,12 +82,13 @@
     .aura-root {
       position: fixed;
       right: 22px;
-      bottom: 22px;
+      bottom: 72px;
       z-index: 2147483647;
       display: flex;
       flex-direction: column;
       align-items: flex-end;
       gap: 14px;
+      pointer-events: none;
     }
 
     .aura-panel {
@@ -540,6 +542,7 @@
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      pointer-events: auto;
       box-shadow:
         0 14px 36px rgba(0, 0, 0, 0.45),
         0 0 0 1px rgba(255, 255, 255, 0.08) inset;
@@ -573,12 +576,12 @@
 
     @media (max-width: 480px) {
       .aura-root {
-        right: 12px;
-        bottom: 12px;
+        right: 14px;
+        bottom: 68px;
       }
       .aura-panel {
         width: calc(100vw - 24px);
-        height: calc(100vh - 96px);
+        height: calc(100vh - 150px);
       }
     }
   `;
@@ -604,6 +607,9 @@
 
     const host = document.createElement('div');
     host.id = 'aura-ai-shopping-assistant';
+    // Override Shopify Dawn's `div:empty { display: none; }` since Shadow DOM children don't satisfy `:empty`.
+    host.style.cssText =
+      'display: block !important; position: fixed !important; right: 0 !important; bottom: 0 !important; z-index: 2147483647 !important; pointer-events: none !important;';
     const shadow = host.attachShadow({ mode: 'open' });
 
     const styleTag = document.createElement('style');
