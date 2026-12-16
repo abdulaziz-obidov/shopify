@@ -2,14 +2,37 @@ import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { API_BASE_URL } from '../api.js';
 
+const DEFAULT_BRAND_NAME = 'Aura AI Concierge';
+const DEFAULT_ACCENT = '#e2c07d';
+
 export default function EmbedSnippet() {
   const [apiUrl, setApiUrl] = useState(API_BASE_URL);
+  const [brandName, setBrandName] = useState(DEFAULT_BRAND_NAME);
+  const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT);
   const [copied, setCopied] = useState(false);
 
   const normalizedUrl = (apiUrl || 'http://localhost:4000')
     .trim()
     .replace(/\/+$/, '');
-  const snippet = `<script src="${normalizedUrl}/widget.js" data-api-url="${normalizedUrl}" defer="defer"></script>`;
+  const cleanBrand = brandName.trim();
+  const cleanAccent = accentColor.trim();
+
+  const attrs = [
+    `src="${normalizedUrl}/widget.js"`,
+    `data-api-url="${normalizedUrl}"`,
+  ];
+  if (cleanBrand && cleanBrand !== DEFAULT_BRAND_NAME) {
+    attrs.push(`data-brand-name="${cleanBrand.replace(/"/g, '&quot;')}"`);
+  }
+  if (
+    /^#[0-9a-fA-F]{3,8}$/.test(cleanAccent) &&
+    cleanAccent.toLowerCase() !== DEFAULT_ACCENT
+  ) {
+    attrs.push(`data-accent-color="${cleanAccent}"`);
+  }
+  attrs.push('defer="defer"');
+
+  const snippet = `<script ${attrs.join(' ')}></script>`;
 
   async function handleCopy() {
     try {
@@ -44,7 +67,7 @@ export default function EmbedSnippet() {
               marginBottom: '6px',
             }}
           >
-            Backend Public URL (use your HTTPS deployment or ngrok/Cloudflare tunnel URL for live stores)
+            Backend Public URL (use your HTTPS deployment URL for live stores)
           </label>
           <input
             id="aura-api-url"
@@ -55,6 +78,81 @@ export default function EmbedSnippet() {
             onChange={(e) => setApiUrl(e.target.value)}
             placeholder="https://your-api-domain.com"
           />
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) 170px',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <label
+              htmlFor="aura-brand-name"
+              style={{
+                display: 'block',
+                fontSize: '12px',
+                color: 'var(--text-muted)',
+                marginBottom: '6px',
+              }}
+            >
+              Widget Brand Name
+            </label>
+            <input
+              id="aura-brand-name"
+              type="text"
+              className="search-input"
+              style={{ width: '100%' }}
+              value={brandName}
+              onChange={(e) => setBrandName(e.target.value)}
+              placeholder="Aura AI Concierge"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="aura-accent-color"
+              style={{
+                display: 'block',
+                fontSize: '12px',
+                color: 'var(--text-muted)',
+                marginBottom: '6px',
+              }}
+            >
+              Accent Color
+            </label>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="color"
+                aria-label="Pick accent color"
+                value={
+                  /^#[0-9a-fA-F]{6}$/.test(cleanAccent)
+                    ? cleanAccent
+                    : DEFAULT_ACCENT
+                }
+                onChange={(e) => setAccentColor(e.target.value)}
+                style={{
+                  width: 38,
+                  height: 36,
+                  padding: 2,
+                  borderRadius: 8,
+                  border: '1px solid var(--border-strong)',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                }}
+              />
+              <input
+                id="aura-accent-color"
+                type="text"
+                className="search-input mono"
+                style={{ width: '100%' }}
+                value={accentColor}
+                onChange={(e) => setAccentColor(e.target.value)}
+                placeholder="#e2c07d"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="code-row">

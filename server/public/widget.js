@@ -20,6 +20,15 @@
     scriptOrigin ||
     'http://localhost:4000';
   const API_BASE_URL = rawApiUrl.trim().replace(/\/+$/, '');
+  const BRAND_NAME =
+    (currentScript?.getAttribute('data-brand-name') || '').trim() ||
+    'Aura AI Concierge';
+  const rawAccent = (
+    currentScript?.getAttribute('data-accent-color') || ''
+  ).trim();
+  const ACCENT_COLOR = /^#[0-9a-fA-F]{3,8}$/.test(rawAccent)
+    ? rawAccent
+    : '#e2c07d';
   const SESSION_STORAGE_KEY = 'aura_ai_widget_session';
 
   const STARTER_PROMPTS = [
@@ -247,7 +256,7 @@
 
     .aura-msg.user {
       align-self: flex-end;
-      background: linear-gradient(135deg, #d4af70 0%, #b89150 100%);
+      background: linear-gradient(135deg, var(--aura-accent, #e2c07d) 0%, color-mix(in srgb, var(--aura-accent, #e2c07d) 82%, #000) 100%);
       color: #0b0e14;
       font-weight: 500;
       border-bottom-right-radius: 5px;
@@ -271,9 +280,9 @@
     .aura-chip {
       padding: 7px 12px;
       border-radius: 999px;
-      border: 1px solid rgba(226, 192, 125, 0.3);
-      background: rgba(226, 192, 125, 0.08);
-      color: #f3dfb3;
+      border: 1px solid color-mix(in srgb, var(--aura-accent, #e2c07d) 36%, transparent);
+      background: color-mix(in srgb, var(--aura-accent, #e2c07d) 10%, transparent);
+      color: color-mix(in srgb, var(--aura-accent, #e2c07d) 70%, #fff);
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
@@ -281,8 +290,8 @@
     }
 
     .aura-chip:hover {
-      background: rgba(226, 192, 125, 0.18);
-      border-color: rgba(226, 192, 125, 0.55);
+      background: color-mix(in srgb, var(--aura-accent, #e2c07d) 22%, transparent);
+      border-color: color-mix(in srgb, var(--aura-accent, #e2c07d) 60%, transparent);
       transform: translateY(-1px);
     }
 
@@ -374,7 +383,7 @@
     .aura-product-price {
       font-size: 13px;
       font-weight: 650;
-      color: #e2c07d;
+      color: var(--aura-accent, #e2c07d);
     }
 
     .aura-stock-pill {
@@ -425,7 +434,7 @@
       padding: 7px 10px;
       border-radius: 9px;
       border: none;
-      background: linear-gradient(135deg, #e2c07d 0%, #c69f59 100%);
+      background: linear-gradient(135deg, var(--aura-accent, #e2c07d) 0%, color-mix(in srgb, var(--aura-accent, #e2c07d) 82%, #000) 100%);
       color: #0b0e14;
       font-size: 11.5px;
       font-weight: 650;
@@ -512,7 +521,7 @@
       height: 40px;
       border-radius: 12px;
       border: none;
-      background: linear-gradient(135deg, #e2c07d 0%, #c69f59 100%);
+      background: linear-gradient(135deg, var(--aura-accent, #e2c07d) 0%, color-mix(in srgb, var(--aura-accent, #e2c07d) 82%, #000) 100%);
       color: #0b0e14;
       display: flex;
       align-items: center;
@@ -531,13 +540,44 @@
       cursor: not-allowed;
     }
 
+    .aura-cart-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      background: rgba(52, 211, 153, 0.12);
+      border-top: 1px solid rgba(52, 211, 153, 0.28);
+      font-size: 12.5px;
+      color: #a7f3d0;
+    }
+
+    .aura-cart-bar.visible {
+      display: flex;
+    }
+
+    .aura-cart-link {
+      color: #06281e;
+      background: #34d399;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 650;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .aura-cart-link:hover {
+      filter: brightness(1.06);
+    }
+
     .aura-launcher {
       width: 58px;
       height: 58px;
       border-radius: 999px;
-      border: 1px solid rgba(226, 192, 125, 0.45);
+      border: 1px solid color-mix(in srgb, var(--aura-accent, #e2c07d) 50%, transparent);
       background: linear-gradient(135deg, #161b26 0%, #0b0e14 100%);
-      color: #e2c07d;
+      color: var(--aura-accent, #e2c07d);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -610,6 +650,7 @@
     // Override Shopify Dawn's `div:empty { display: none; }` since Shadow DOM children don't satisfy `:empty`.
     host.style.cssText =
       'display: block !important; position: fixed !important; right: 0 !important; bottom: 0 !important; z-index: 2147483647 !important; pointer-events: none !important;';
+    host.style.setProperty('--aura-accent', ACCENT_COLOR);
     const shadow = host.attachShadow({ mode: 'open' });
 
     const styleTag = document.createElement('style');
@@ -643,7 +684,7 @@
     titleWrap.className = 'aura-title-wrap';
     const title = document.createElement('h2');
     title.className = 'aura-title';
-    title.textContent = 'Aura AI Concierge';
+    title.textContent = BRAND_NAME;
     const status = document.createElement('div');
     status.className = 'aura-status';
     const dot = document.createElement('span');
@@ -680,6 +721,17 @@
     const messagesEl = document.createElement('div');
     messagesEl.className = 'aura-messages';
 
+    // Cart bar (shown after Add to Cart)
+    const cartBar = document.createElement('div');
+    cartBar.className = 'aura-cart-bar';
+    const cartBarText = document.createElement('span');
+    cartBarText.textContent = 'Added to your cart!';
+    const viewCartLink = document.createElement('a');
+    viewCartLink.className = 'aura-cart-link';
+    viewCartLink.href = '/cart';
+    viewCartLink.textContent = 'View Cart \u2192';
+    cartBar.append(cartBarText, viewCartLink);
+
     // Form
     const form = document.createElement('form');
     form.className = 'aura-form';
@@ -696,7 +748,7 @@
     sendBtn.appendChild(svgEl('M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z', 16));
 
     form.append(input, sendBtn);
-    panel.append(header, messagesEl, form);
+    panel.append(header, messagesEl, cartBar, form);
 
     // Floating launcher
     const launcher = document.createElement('button');
@@ -717,6 +769,49 @@
     let isOpen = false;
     let isLoading = false;
     let sessionId = getSessionId();
+    let cartBarTimer = null;
+
+    async function refreshShopifyCartBadge() {
+      try {
+        const res = await fetch('/cart.js', { headers: { Accept: 'application/json' } });
+        if (!res.ok) return;
+        const cart = await res.json();
+        const count = Number(cart?.item_count ?? 0);
+
+        const selectors = [
+          '#cart-icon-bubble .cart-count-bubble span[aria-hidden="true"]',
+          '.cart-count-bubble span:first-child',
+          '[data-cart-count]',
+        ];
+        selectors.forEach((selector) => {
+          document.querySelectorAll(selector).forEach((el) => {
+            el.textContent = String(count);
+          });
+        });
+
+        const iconBubble = document.getElementById('cart-icon-bubble');
+        if (iconBubble && count > 0 && !iconBubble.querySelector('.cart-count-bubble')) {
+          const badge = document.createElement('div');
+          badge.className = 'cart-count-bubble';
+          const span = document.createElement('span');
+          span.setAttribute('aria-hidden', 'true');
+          span.textContent = String(count);
+          badge.appendChild(span);
+          iconBubble.appendChild(badge);
+        }
+      } catch {
+        // Ignore if running outside Shopify storefront
+      }
+    }
+
+    function showCartBar(productTitle) {
+      cartBarText.textContent = `Added "${productTitle}" to cart`;
+      cartBar.classList.add('visible');
+      if (cartBarTimer) clearTimeout(cartBarTimer);
+      cartBarTimer = setTimeout(() => {
+        cartBar.classList.remove('visible');
+      }, 6000);
+    }
 
     function scrollToBottom() {
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -811,6 +906,8 @@
           cartBtn.classList.add('added');
           cartBtn.textContent = 'Added \u2713';
           document.dispatchEvent(new CustomEvent('cart:updated'));
+          refreshShopifyCartBadge();
+          showCartBar(product.title || 'Item');
 
           setTimeout(() => {
             cartBtn.classList.remove('added');

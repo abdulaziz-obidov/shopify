@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { getAnalytics, getProducts, syncProducts } from './api.js';
 import ConversationsLog from './components/ConversationsLog.jsx';
+import DemoShowcase from './components/DemoShowcase.jsx';
 import EmbedSnippet from './components/EmbedSnippet.jsx';
 import KpiCards from './components/KpiCards.jsx';
 import ProductsTable from './components/ProductsTable.jsx';
@@ -79,7 +80,7 @@ export default function App() {
           </div>
           <div>
             <h1>Aura AI Shopping Assistant</h1>
-            <p>Shopify 2026 Catalog Sync, Gemini 2.5 Concierge &amp; Storefront Widget</p>
+            <p>Shopify 2026 Catalog Sync, Google Gemini Concierge &amp; Storefront Widget</p>
           </div>
         </div>
 
@@ -118,6 +119,8 @@ export default function App() {
           </button>
         </div>
       )}
+
+      <DemoShowcase />
 
       <KpiCards analytics={analytics} />
 
