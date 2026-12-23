@@ -190,46 +190,50 @@ export default function App() {
       <DemoShowcase />
 
       {needsAuth ? (
-        <div
-          className="card section-card"
-          style={{ maxWidth: 460, margin: '8px auto', width: '100%' }}
-        >
-          <div className="brand-group" style={{ marginBottom: 14 }}>
-            <div className="kpi-icon">
-              <Lock size={19} />
-            </div>
-            <div>
-              <h2 className="section-title">Merchant Admin Sign-In</h2>
-              <p className="section-sub">
-                Enter your server&apos;s <code>ADMIN_API_KEY</code> to unlock catalog sync and analytics.
-              </p>
+        <div className="workspace-grid">
+          <div className="panel-main">
+            <div className="card section-card" style={{ width: '100%' }}>
+              <div className="brand-group" style={{ marginBottom: 14 }}>
+                <div className="kpi-icon">
+                  <Lock size={19} />
+                </div>
+                <div>
+                  <h2 className="section-title">Merchant Admin Sign-In</h2>
+                  <p className="section-sub">
+                    Enter your server&apos;s <code>ADMIN_API_KEY</code> to unlock catalog sync and analytics.
+                    The live AI Widget Simulator on the right remains open for testing.
+                  </p>
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleAdminSignIn}
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <input
+                  type="password"
+                  className="search-input"
+                  style={{ width: '100%', height: 40 }}
+                  value={adminKeyInput}
+                  onChange={(e) => setAdminKeyInput(e.target.value)}
+                  placeholder="Enter ADMIN_API_KEY..."
+                  autoFocus
+                />
+                {authError && (
+                  <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{authError}</div>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!adminKeyInput.trim() || loading}
+                >
+                  Unlock Dashboard
+                </button>
+              </form>
             </div>
           </div>
 
-          <form
-            onSubmit={handleAdminSignIn}
-            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-          >
-            <input
-              type="password"
-              className="search-input"
-              style={{ width: '100%', height: 40 }}
-              value={adminKeyInput}
-              onChange={(e) => setAdminKeyInput(e.target.value)}
-              placeholder="Enter ADMIN_API_KEY..."
-              autoFocus
-            />
-            {authError && (
-              <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{authError}</div>
-            )}
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={!adminKeyInput.trim() || loading}
-            >
-              Unlock Dashboard
-            </button>
-          </form>
+          <WidgetSimulator />
         </div>
       ) : (
         <>
