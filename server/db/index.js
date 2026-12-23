@@ -38,10 +38,13 @@ export async function initDb() {
 }
 
 /**
- * Upsert synced Shopify products inside a transaction and return all products.
+ * Upsert synced Shopify products inside a transaction, delete stale products removed
+ * from Shopify, and return `{ products, deletedCount }`.
  */
 export async function upsertProducts(products) {
   const client = await pool.connect();
+  let deletedCount = 0;
+
   try {
     await client.query('BEGIN');
 
@@ -55,9 +58,10 @@ export async function upsertProducts(products) {
         image_url,
         numeric_variant_id,
         inventory_quantity,
+        variants,
         updated_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW())
       ON CONFLICT (shopify_id) DO UPDATE SET
         title = EXCLUDED.title,
         handle = EXCLUDED.handle,
@@ -66,6 +70,7 @@ export async function upsertProducts(products) {
         image_url = EXCLUDED.image_url,
         numeric_variant_id = EXCLUDED.numeric_variant_id,
         inventory_quantity = EXCLUDED.inventory_quantity,
+        variants = EXCLUDED.variants,
         updated_at = NOW()
     `;
 
@@ -81,8 +86,19 @@ export async function upsertProducts(products) {
         Number.isFinite(Number(product.inventory_quantity))
           ? Number(product.inventory_quantity)
           : 0,
+        JSON.stringify(Array.isArray(product.variants) ? product.variants : []),
       ]);
     }
+
+    const shopifyIds = products.map((p) => p.shopify_id).filter(Boolean);
+    const deleteResult =
+      shopifyIds.length > 0
+        ? await client.query(
+            'DELETE FROM products WHERE NOT (shopify_id = ANY($1::text[]))',
+            [shopifyIds]
+          )
+        : await client.query('DELETE FROM products');
+    deletedCount = deleteResult.rowCount ?? 0;
 
     await client.query('COMMIT');
   } catch (error) {
@@ -93,7 +109,78 @@ export async function upsertProducts(products) {
   }
 
   invalidateProductsCache();
-  return getCachedProducts();
+  const allProducts = await getCachedProducts();
+  return { products: allProducts, deletedCount };
+}
+
+/**
+ * Upsert a single product (used by Shopify products/update webhook).
+ */
+export async function upsertSingleProduct(product) {
+  const { rows } = await pool.query(
+    `INSERT INTO products (
+       shopify_id,
+       title,
+       handle,
+       description,
+       price,
+       image_url,
+       numeric_variant_id,
+       inventory_quantity,
+       variants,
+       updated_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, NOW())
+     ON CONFLICT (shopify_id) DO UPDATE SET
+       title = EXCLUDED.title,
+       handle = EXCLUDED.handle,
+       description = EXCLUDED.description,
+       price = EXCLUDED.price,
+       image_url = EXCLUDED.image_url,
+       numeric_variant_id = EXCLUDED.numeric_variant_id,
+       inventory_quantity = EXCLUDED.inventory_quantity,
+       variants = EXCLUDED.variants,
+       updated_at = NOW()
+     RETURNING
+       id,
+       shopify_id,
+       title,
+       handle,
+       description,
+       price::float8 AS price,
+       image_url,
+       numeric_variant_id,
+       inventory_quantity,
+       COALESCE(variants, '[]'::jsonb) AS variants,
+       updated_at`,
+    [
+      product.shopify_id,
+      product.title,
+      product.handle,
+      product.description ?? '',
+      Number.isFinite(Number(product.price)) ? Number(product.price) : 0,
+      product.image_url ?? null,
+      product.numeric_variant_id ?? null,
+      Number.isFinite(Number(product.inventory_quantity))
+        ? Number(product.inventory_quantity)
+        : 0,
+      JSON.stringify(Array.isArray(product.variants) ? product.variants : []),
+    ]
+  );
+  invalidateProductsCache();
+  return rows[0] || null;
+}
+
+/**
+ * Delete a product by Shopify GID (used by Shopify products/delete webhook).
+ */
+export async function deleteProductByShopifyId(shopifyId) {
+  const result = await pool.query(
+    'DELETE FROM products WHERE shopify_id = $1',
+    [shopifyId]
+  );
+  invalidateProductsCache();
+  return (result.rowCount ?? 0) > 0;
 }
 
 const PRODUCTS_CACHE_TTL_MS = 60_000;
@@ -136,6 +223,7 @@ export async function getAllProducts() {
        image_url,
        numeric_variant_id,
        inventory_quantity,
+       COALESCE(variants, '[]'::jsonb) AS variants,
        updated_at
      FROM products
      ORDER BY updated_at DESC, id DESC`
@@ -162,6 +250,7 @@ export async function getProductsByShopifyIds(ids = []) {
        image_url,
        numeric_variant_id,
        inventory_quantity,
+       COALESCE(variants, '[]'::jsonb) AS variants,
        updated_at
      FROM products
      WHERE shopify_id = ANY($1::text[])`,

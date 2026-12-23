@@ -1,6 +1,6 @@
 # Aura AI — Shopify AI Shopping Assistant
 
-A full-stack Shopify AI Shopping Assistant built with **Node.js**, **Express**, **PostgreSQL**, **React (Vite)**, **Google Gemini (`@google/genai` / `gemini-2.5-flash`)**, and a zero-conflict **Shadow DOM** storefront chat widget.
+A full-stack Shopify AI Shopping Assistant built with **Node.js**, **Express**, **PostgreSQL**, **React (Vite)**, **Google Gemini (`@google/genai` / `gemini-3.5-flash-lite` with automatic fallback)**, and a zero-conflict **Shadow DOM** storefront chat widget.
 
 ---
 
@@ -9,19 +9,24 @@ A full-stack Shopify AI Shopping Assistant built with **Node.js**, **Express**, 
 ```text
 aura-ai-assistant/
 ├── server/
-│   ├── index.js              # Express entrypoint, CORS, static /widget.js, startup DB init
+│   ├── index.js              # Express entrypoint, CORS, rawBody capture, static /widget.js & dashboard
 │   ├── db/
-│   │   ├── schema.sql        # PostgreSQL schema (products, chat_messages)
-│   │   └── index.js          # pg Pool, auto-migration, product & chat queries
+│   │   ├── schema.sql        # PostgreSQL schema (products + variants JSONB, chat_messages)
+│   │   └── index.js          # pg Pool, auto-migration, 60s catalog cache, stale product pruning
+│   ├── middleware/
+│   │   └── auth.js           # Optional ADMIN_API_KEY guard & ALLOWED_ORIGINS CORS checker
 │   ├── services/
-│   │   ├── shopify.js        # Shopify Client Credentials Grant + 2026-10 GraphQL sync
-│   │   └── ai.js             # @google/genai (gemini-2.5-flash) structured JSON engine
+│   │   ├── shopify.js        # Shopify Client Credentials Grant, 2026-10 multi-variant GraphQL & HMAC
+│   │   └── ai.js             # @google/genai structured JSON engine with retry & fallback models
 │   ├── routes/
-│   │   └── api.js            # /api/sync-products, /api/products, /api/chat, /api/analytics
+│   │   ├── api.js            # /api/sync-products, /api/products, /api/chat (rate-limited), /api/analytics
+│   │   └── webhooks.js       # HMAC-verified /api/webhooks/shopify/* real-time sync routes
+│   ├── tests/
+│   │   └── server.test.js    # Automated Node test suite (node --test)
 │   └── public/
-│       └── widget.js         # Self-contained Shadow DOM storefront widget (/cart/add.js)
+│       └── widget.js         # Self-contained Shadow DOM storefront widget (variants, currency, cart badge)
 └── dashboard/
-    └── src/                  # React + Vite Merchant Admin Dashboard & Live Simulator
+    └── src/                  # React + Vite Merchant Admin Dashboard, Loom Showcase & Live Simulator
 ```
 
 ---
@@ -29,7 +34,7 @@ aura-ai-assistant/
 ## Prerequisites
 
 - **Node.js** `>= 22.12`
-- **PostgreSQL** `14+` running locally or hosted (e.g. Neon / Supabase / Railway)
+- **PostgreSQL** `14+` running locally or hosted (e.g. Supabase / Neon / Railway)
 - **Shopify Custom App** credentials (`SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`) with `read_products` and `read_inventory` scopes
 - **Google Gemini API Key** (`GEMINI_API_KEY`)
 
@@ -43,20 +48,24 @@ aura-ai-assistant/
 createdb aura_ai
 ```
 
-Tables (`products` and `chat_messages`) are created automatically when the backend starts.
+Tables (`products`, `chat_messages`) and columns (`variants JSONB`) are created/upgraded automatically on server startup.
 
 ### 2. Configure & start the Backend (`/server`)
 
 ```bash
 cd server
 cp .env.example .env
-# Edit .env and fill in DATABASE_URL, SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, GEMINI_API_KEY
+# Edit .env with DATABASE_URL, SHOPIFY_SHOP_DOMAIN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, GEMINI_API_KEY
 
 npm install
 npm run dev
 ```
 
-The API server runs at `http://localhost:4000` and serves the widget at `http://localhost:4000/widget.js`.
+Run automated server unit tests:
+
+```bash
+cd server && npm test
+```
 
 ### 3. Configure & start the Merchant Dashboard (`/dashboard`)
 
@@ -71,44 +80,60 @@ Open `http://localhost:5173` in your browser, click **Sync Shopify Products**, a
 
 ---
 
-## API Endpoints
+## Environment Variables (`server/.env`)
 
-| Method | Endpoint | Description |
+| Variable | Required | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | Verifies backend and PostgreSQL connectivity |
-| `POST` | `/api/sync-products` | Fetches products from Shopify Admin GraphQL (`2026-10`) and upserts into PostgreSQL |
-| `GET` | `/api/products` | Lists synced products from PostgreSQL |
-| `POST` | `/api/chat` | Accepts `{ sessionId, message }`, queries Gemini `gemini-3.5-flash-lite` (configurable via `GEMINI_MODEL`), saves messages, returns `{ sessionId, reply, products }` |
-| `GET` | `/api/analytics` | Returns `{ totalProducts, totalSessions, totalMessages, recentMessages }` |
-| `GET` | `/widget.js` | Serves the embeddable Shadow DOM storefront widget |
+| `PORT` | No | Server port (default `4000`) |
+| `DATABASE_URL` | Yes | PostgreSQL connection string (Supabase pooler supported) |
+| `DATABASE_SSL` | No | Set `true` for SSL Postgres (auto-enabled for Supabase hosts) |
+| `SHOPIFY_SHOP_DOMAIN` | Yes | Store domain (e.g. `your-store.myshopify.com`) |
+| `SHOPIFY_CLIENT_ID` | Yes | Shopify app Client ID |
+| `SHOPIFY_CLIENT_SECRET` | Yes | Shopify app Client Secret |
+| `SHOPIFY_API_VERSION` | No | Admin GraphQL API version (default `2026-10`) |
+| `SHOPIFY_WEBHOOK_SECRET` | No | Webhook signing secret (falls back to `SHOPIFY_CLIENT_SECRET`) |
+| `GEMINI_API_KEY` | Yes | Google Gemini API key |
+| `GEMINI_MODEL` | No | Primary model (default `gemini-3.5-flash-lite`; falls back to `gemini-3.5-flash`, `gemini-3.6-flash`) |
+| `ADMIN_API_KEY` | No | When set, protects `/api/sync-products`, `/api/products`, and `/api/analytics` (`x-admin-key` or `Bearer` token) and enables the Dashboard sign-in screen |
+| `ALLOWED_ORIGINS` | No | Comma-separated CORS origins (e.g. `https://store.myshopify.com,https://your-app.onrender.com`). Open when unset |
+| `CHAT_RATE_LIMIT_MAX` | No | Max `/api/chat` requests per IP per minute (default `20`) |
 
 ---
 
-## Production Deployment (Railway / Docker)
+## API & Webhook Endpoints
 
-The repository includes a multi-stage `Dockerfile` and `railway.json` so a single HTTPS deployment serves:
-- `/` — Merchant Admin Dashboard
-- `/widget.js` — Embeddable Storefront Widget (with `Cross-Origin-Resource-Policy: cross-origin`)
-- `/api/*` — Express API connected to Supabase Cloud PostgreSQL
-
-Set these environment variables on your Railway service:
-- `DATABASE_URL`
-- `DATABASE_SSL=true`
-- `SHOPIFY_SHOP_DOMAIN`
-- `SHOPIFY_CLIENT_ID`
-- `SHOPIFY_CLIENT_SECRET`
-- `GEMINI_API_KEY`
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | Public | Verifies backend and PostgreSQL connectivity |
+| `GET` | `/api/auth-status` | Public | Reports whether `ADMIN_API_KEY` protection is enabled |
+| `POST` | `/api/sync-products` | Admin | Syncs up to 20 variants/product from Shopify GraphQL (`2026-10`) and prunes deleted items |
+| `GET` | `/api/products` | Admin | Lists synced products from PostgreSQL |
+| `POST` | `/api/chat` | Rate-limited | Accepts `{ sessionId, message }` (max 500 chars), queries Gemini, saves history, returns `{ sessionId, reply, products }` |
+| `GET` | `/api/analytics` | Admin | Returns `{ totalProducts, totalSessions, totalMessages, recentMessages }` |
+| `POST` | `/api/webhooks/shopify/products-update` | HMAC | Upserts an updated/created Shopify product in real time |
+| `POST` | `/api/webhooks/shopify/products-delete` | HMAC | Deletes a removed Shopify product from PostgreSQL |
+| `POST` | `/api/webhooks/shopify/inventory-update` | HMAC | Queues a background inventory/catalog refresh |
+| `GET` | `/widget.js` | Public | Serves the embeddable Shadow DOM storefront widget |
 
 ---
 
 ## Embedding in Shopify (`theme.liquid`)
 
-1. Deploy the project over HTTPS (e.g., Railway `https://your-app.up.railway.app`).
+1. Deploy over HTTPS (Render / Railway via the included `Dockerfile`).
 2. In Shopify Admin go to **Online Store → Themes → Edit code → `layout/theme.liquid`**.
 3. Paste before `</body>`:
 
 ```html
-<script src="https://your-app.up.railway.app/widget.js" data-api-url="https://your-app.up.railway.app" defer="defer"></script>
+<script
+  src="https://your-app.onrender.com/widget.js"
+  data-api-url="https://your-app.onrender.com"
+  data-brand-name="Aura AI Concierge"
+  data-accent-color="#e2c07d"
+  data-currency="USD"
+  defer="defer"
+></script>
 ```
 
-Each recommended product card's **Add to Cart** button extracts the `numeric_variant_id` synced from Shopify GraphQL and calls Shopify's native Ajax Cart API (`POST /cart/add.js`).
+- `data-currency` is optional — when omitted, the widget automatically detects `window.Shopify.currency.active` (falling back to `USD`).
+- Product cards with multiple variants automatically render an option dropdown (Size / Color) and update price, inventory, and the `/cart/add.js` variant ID dynamically.
+- After adding an item, the widget updates the Shopify Dawn header cart count badge live and displays a **"View Cart →"** bar.

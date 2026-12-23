@@ -8,8 +8,12 @@ CREATE TABLE IF NOT EXISTS products (
   image_url TEXT,
   numeric_variant_id TEXT,
   inventory_quantity INT DEFAULT 0,
+  variants JSONB DEFAULT '[]'::jsonb,
   updated_at TIMESTAMP DEFAULT NOW()
 );
+
+ALTER TABLE products
+  ADD COLUMN IF NOT EXISTS variants JSONB DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS chat_messages (
   id SERIAL PRIMARY KEY,

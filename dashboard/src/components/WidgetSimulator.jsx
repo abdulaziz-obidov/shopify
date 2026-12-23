@@ -33,6 +33,7 @@ export default function WidgetSimulator({ onAfterMessage }) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [addedIds, setAddedIds] = useState({});
+  const [selectedVariantByProduct, setSelectedVariantByProduct] = useState({});
   const [cartToast, setCartToast] = useState('');
   const endRef = useRef(null);
 
@@ -86,11 +87,17 @@ export default function WidgetSimulator({ onAfterMessage }) {
     }
   }
 
-  function handleSimulateAddToCart(product) {
+  function handleSimulateAddToCart(product, variantOverride) {
     const key = product.shopify_id;
+    const variantId =
+      Number(variantOverride?.numeric_id ?? product.numeric_variant_id) || 0;
+    const label =
+      variantOverride?.title && variantOverride.title !== 'Default Title'
+        ? ` (${variantOverride.title})`
+        : '';
     setAddedIds((prev) => ({ ...prev, [key]: true }));
     setCartToast(
-      `Simulated POST /cart/add.js -> { id: ${Number(product.numeric_variant_id) || 0}, quantity: 1 }`
+      `Simulated POST /cart/add.js -> { id: ${variantId}, quantity: 1 }${label}`
     );
     setTimeout(() => {
       setAddedIds((prev) => ({ ...prev, [key]: false }));
@@ -133,7 +140,28 @@ export default function WidgetSimulator({ onAfterMessage }) {
               <div className="sim-products">
                 {msg.products.map((product) => {
                   const isAdded = Boolean(addedIds[product.shopify_id]);
-                  const stock = Number(product.inventory_quantity ?? 0);
+                  const variants = Array.isArray(product.variants)
+                    ? product.variants
+                    : [];
+                  const hasMultiple = variants.length > 1;
+                  const pickedIndex =
+                    selectedVariantByProduct[product.shopify_id] ??
+                    Math.max(
+                      0,
+                      variants.findIndex(
+                        (v) => Number(v.inventory_quantity ?? 0) > 0
+                      )
+                    );
+                  const activeVariant = hasMultiple
+                    ? variants[pickedIndex] || variants[0]
+                    : null;
+                  const displayPrice =
+                    activeVariant?.price ?? product.price;
+                  const stock = Number(
+                    activeVariant?.inventory_quantity ??
+                      product.inventory_quantity ??
+                      0
+                  );
                   return (
                     <div key={product.shopify_id} className="sim-product-card">
                       {product.image_url ? (
@@ -142,8 +170,27 @@ export default function WidgetSimulator({ onAfterMessage }) {
                       <div className="sim-product-body">
                         <div className="sim-product-title">{product.title}</div>
                         <div className="sim-product-price">
-                          {formatPrice(product.price)}
+                          {formatPrice(displayPrice)}
                         </div>
+                        {hasMultiple && (
+                          <select
+                            className="search-input"
+                            style={{ width: '100%', height: 28, fontSize: '11.5px', padding: '0 6px' }}
+                            value={pickedIndex}
+                            onChange={(e) =>
+                              setSelectedVariantByProduct((prev) => ({
+                                ...prev,
+                                [product.shopify_id]: Number(e.target.value),
+                              }))
+                            }
+                          >
+                            {variants.map((v, idx) => (
+                              <option key={v.numeric_id || idx} value={idx}>
+                                {v.title} — {formatPrice(v.price)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         <div className="sim-card-actions">
                           <button
                             type="button"
@@ -156,7 +203,9 @@ export default function WidgetSimulator({ onAfterMessage }) {
                               borderRadius: 8,
                             }}
                             disabled={stock <= 0}
-                            onClick={() => handleSimulateAddToCart(product)}
+                            onClick={() =>
+                              handleSimulateAddToCart(product, activeVariant)
+                            }
                           >
                             {isAdded ? (
                               <>

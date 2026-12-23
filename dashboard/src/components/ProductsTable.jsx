@@ -80,7 +80,13 @@ export default function ProductsTable({ products, loading }) {
                         )}
                         <div>
                           <div className="product-name">{product.title}</div>
-                          <div className="product-handle">/{product.handle}</div>
+                          <div className="product-handle">
+                            /{product.handle}
+                            {Array.isArray(product.variants) &&
+                            product.variants.length > 1
+                              ? ` · ${product.variants.length} variants`
+                              : ''}
+                          </div>
                         </div>
                       </div>
                     </td>

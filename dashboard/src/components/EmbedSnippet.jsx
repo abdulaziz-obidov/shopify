@@ -9,6 +9,7 @@ export default function EmbedSnippet() {
   const [apiUrl, setApiUrl] = useState(API_BASE_URL);
   const [brandName, setBrandName] = useState(DEFAULT_BRAND_NAME);
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT);
+  const [currency, setCurrency] = useState('');
   const [copied, setCopied] = useState(false);
 
   const normalizedUrl = (apiUrl || 'http://localhost:4000')
@@ -16,6 +17,7 @@ export default function EmbedSnippet() {
     .replace(/\/+$/, '');
   const cleanBrand = brandName.trim();
   const cleanAccent = accentColor.trim();
+  const cleanCurrency = currency.trim().toUpperCase();
 
   const attrs = [
     `src="${normalizedUrl}/widget.js"`,
@@ -29,6 +31,9 @@ export default function EmbedSnippet() {
     cleanAccent.toLowerCase() !== DEFAULT_ACCENT
   ) {
     attrs.push(`data-accent-color="${cleanAccent}"`);
+  }
+  if (/^[A-Z]{3}$/.test(cleanCurrency)) {
+    attrs.push(`data-currency="${cleanCurrency}"`);
   }
   attrs.push('defer="defer"');
 
@@ -83,7 +88,7 @@ export default function EmbedSnippet() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1fr) 170px',
+            gridTemplateColumns: 'minmax(0, 1fr) 170px 130px',
             gap: '12px',
           }}
         >
@@ -152,6 +157,30 @@ export default function EmbedSnippet() {
                 placeholder="#e2c07d"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="aura-currency"
+              style={{
+                display: 'block',
+                fontSize: '12px',
+                color: 'var(--text-muted)',
+                marginBottom: '6px',
+              }}
+            >
+              Currency
+            </label>
+            <input
+              id="aura-currency"
+              type="text"
+              maxLength={3}
+              className="search-input mono"
+              style={{ width: '100%', textTransform: 'uppercase' }}
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              placeholder="Auto (USD)"
+            />
           </div>
         </div>
 

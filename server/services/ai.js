@@ -54,6 +54,13 @@ function formatCatalog(products = []) {
     if (desc) {
       item.description = desc.slice(0, 160);
     }
+    if (Array.isArray(product.variants) && product.variants.length > 1) {
+      item.variants = product.variants.map((v) => ({
+        title: v.title,
+        price: Number(v.price ?? 0),
+        stock: Number(v.inventory_quantity ?? 0),
+      }));
+    }
     return item;
   });
 

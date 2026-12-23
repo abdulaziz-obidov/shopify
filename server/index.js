@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { initDb, pool } from './db/index.js';
+import { buildCorsOriginChecker } from './middleware/auth.js';
 import apiRouter from './routes/api.js';
+import webhooksRouter from './routes/webhooks.js';
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -17,9 +19,17 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number(process.env.PORT) || 4000;
 
 const app = express();
+app.set('trust proxy', 1);
 
-app.use(cors({ origin: true }));
-app.use(express.json({ limit: '1mb' }));
+app.use(cors({ origin: buildCorsOriginChecker(process.env.ALLOWED_ORIGINS) }));
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 // Serve embeddable storefront assets (GET /widget.js) with cross-origin headers for Shopify HTTPS stores
 app.use(
@@ -32,6 +42,7 @@ app.use(
   })
 );
 
+app.use('/api/webhooks/shopify', webhooksRouter);
 app.use('/api', apiRouter);
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} /api${req.path}` });

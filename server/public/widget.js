@@ -29,6 +29,14 @@
   const ACCENT_COLOR = /^#[0-9a-fA-F]{3,8}$/.test(rawAccent)
     ? rawAccent
     : '#e2c07d';
+  const rawCurrency = (
+    currentScript?.getAttribute('data-currency') ||
+    window.Shopify?.currency?.active ||
+    'USD'
+  )
+    .trim()
+    .toUpperCase();
+  const CURRENCY = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : 'USD';
   const SESSION_STORAGE_KEY = 'aura_ai_widget_session';
 
   const STARTER_PROMPTS = [
@@ -69,11 +77,18 @@
 
   function formatPrice(value) {
     const num = Number(value);
-    if (!Number.isFinite(num)) return '$0.00';
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(num);
+    const safeNum = Number.isFinite(num) ? num : 0;
+    try {
+      return new Intl.NumberFormat(undefined, {
+        style: 'currency',
+        currency: CURRENCY,
+      }).format(safeNum);
+    } catch {
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+      }).format(safeNum);
+    }
   }
 
   const STYLES = `
@@ -410,6 +425,24 @@
       gap: 6px;
       margin-top: auto;
       padding-top: 2px;
+    }
+
+    .aura-variant-select {
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(13, 16, 23, 0.92);
+      color: #f3f4f6;
+      font-size: 11.5px;
+      font-family: inherit;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .aura-variant-select:focus {
+      border-color: color-mix(in srgb, var(--aura-accent, #e2c07d) 65%, transparent);
     }
 
     .aura-btn-view {
@@ -853,17 +886,29 @@
       productTitle.className = 'aura-product-title';
       productTitle.textContent = product.title || 'Untitled Product';
 
+      const variants = Array.isArray(product.variants) ? product.variants : [];
+      const hasSelectableVariants =
+        variants.length > 1 ||
+        (variants.length === 1 &&
+          variants[0].title &&
+          variants[0].title !== 'Default Title');
+
+      let selectedVariant =
+        variants.find((v) => Number(v.inventory_quantity ?? 0) > 0) ||
+        variants[0] || {
+          numeric_id: product.numeric_variant_id,
+          price: product.price,
+          inventory_quantity: product.inventory_quantity,
+          title: 'Default Title',
+        };
+
       const meta = document.createElement('div');
       meta.className = 'aura-product-meta';
 
       const price = document.createElement('span');
       price.className = 'aura-product-price';
-      price.textContent = formatPrice(product.price);
 
-      const stockCount = Number(product.inventory_quantity ?? 0);
       const stockPill = document.createElement('span');
-      stockPill.className = `aura-stock-pill ${stockCount > 0 ? 'in' : 'out'}`;
-      stockPill.textContent = stockCount > 0 ? `${stockCount} in stock` : 'Out of stock';
 
       meta.append(price, stockPill);
 
@@ -878,14 +923,53 @@
       const cartBtn = document.createElement('button');
       cartBtn.type = 'button';
       cartBtn.className = 'aura-btn-cart';
-      const variantId = Number(product.numeric_variant_id);
-      const canAdd = Number.isFinite(variantId) && variantId > 0 && stockCount > 0;
-      cartBtn.textContent = stockCount > 0 ? 'Add to Cart' : 'Sold Out';
-      cartBtn.disabled = !canAdd;
+
+      function syncSelectedVariantUI() {
+        const stockCount = Number(selectedVariant.inventory_quantity ?? 0);
+        const variantId = Number(selectedVariant.numeric_id);
+        const canAdd =
+          Number.isFinite(variantId) && variantId > 0 && stockCount > 0;
+
+        price.textContent = formatPrice(selectedVariant.price ?? product.price);
+        stockPill.className = `aura-stock-pill ${stockCount > 0 ? 'in' : 'out'}`;
+        stockPill.textContent =
+          stockCount > 0 ? `${stockCount} in stock` : 'Out of stock';
+        cartBtn.textContent = stockCount > 0 ? 'Add to Cart' : 'Sold Out';
+        cartBtn.disabled = !canAdd;
+      }
+
+      syncSelectedVariantUI();
+
+      let variantSelect = null;
+      if (hasSelectableVariants) {
+        variantSelect = document.createElement('select');
+        variantSelect.className = 'aura-variant-select';
+        variantSelect.setAttribute('aria-label', `Select option for ${product.title || 'product'}`);
+        variants.forEach((variant, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          const vStock = Number(variant.inventory_quantity ?? 0);
+          opt.textContent = `${variant.title} — ${formatPrice(variant.price)}${
+            vStock > 0 ? '' : ' (Sold out)'
+          }`;
+          if (variant === selectedVariant) opt.selected = true;
+          variantSelect.appendChild(opt);
+        });
+        variantSelect.addEventListener('change', () => {
+          const picked = variants[Number(variantSelect.value)];
+          if (picked) {
+            selectedVariant = picked;
+            syncSelectedVariantUI();
+          }
+        });
+      }
 
       cartBtn.addEventListener('click', async () => {
-        if (!canAdd) return;
-        const originalText = cartBtn.textContent;
+        const variantId = Number(selectedVariant.numeric_id);
+        const stockCount = Number(selectedVariant.inventory_quantity ?? 0);
+        if (!Number.isFinite(variantId) || variantId <= 0 || stockCount <= 0) {
+          return;
+        }
         cartBtn.disabled = true;
         cartBtn.textContent = 'Adding...';
 
@@ -894,7 +978,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              id: Number(product.numeric_variant_id),
+              id: variantId,
               quantity: 1,
             }),
           });
@@ -907,12 +991,15 @@
           cartBtn.textContent = 'Added \u2713';
           document.dispatchEvent(new CustomEvent('cart:updated'));
           refreshShopifyCartBadge();
-          showCartBar(product.title || 'Item');
+          const label =
+            hasSelectableVariants && selectedVariant.title
+              ? `${product.title || 'Item'} (${selectedVariant.title})`
+              : product.title || 'Item';
+          showCartBar(label);
 
           setTimeout(() => {
             cartBtn.classList.remove('added');
-            cartBtn.textContent = originalText;
-            cartBtn.disabled = false;
+            syncSelectedVariantUI();
           }, 2000);
         } catch {
           cartBtn.textContent = 'Retry';
@@ -921,7 +1008,9 @@
       });
 
       actions.append(viewLink, cartBtn);
-      body.append(productTitle, meta, actions);
+      body.append(productTitle, meta);
+      if (variantSelect) body.appendChild(variantSelect);
+      body.appendChild(actions);
       card.append(imgWrap, body);
       return card;
     }
