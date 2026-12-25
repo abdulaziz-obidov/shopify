@@ -2,6 +2,7 @@
   "name": "aura-ai-assistant",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Shopify AI Shopping Assistant full-stack application",
   "engines": {
     "node": ">=22.12.0"
@@ -11,5 +12,13 @@
     "start": "npm --prefix server start",
     "dev:server": "npm --prefix server run dev",
     "dev:dashboard": "npm --prefix dashboard run dev"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "pg": "^8.13.3"
   }
 }

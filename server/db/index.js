@@ -13,6 +13,7 @@ const useSsl =
 
 export const pool = new Pool({
   connectionString,
+  max: process.env.VERCEL ? 3 : 10,
   ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
 });
 

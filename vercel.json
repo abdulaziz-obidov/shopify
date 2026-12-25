@@ -1,0 +1,25 @@
+{
+  "framework": null,
+  "buildCommand": "npm --prefix dashboard ci && npm --prefix dashboard run build && cp server/public/widget.js dashboard/dist/widget.js",
+  "outputDirectory": "dashboard/dist",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30,
+      "includeFiles": "server/**"
+    }
+  },
+  "headers": [
+    {
+      "source": "/widget.js",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cross-Origin-Resource-Policy", "value": "cross-origin" },
+        { "key": "Cache-Control", "value": "public, max-age=300" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/((?!api/|widget\\.js|assets/).*)", "destination": "/index.html" }
+  ]
+}

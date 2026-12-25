@@ -6,3 +6,5 @@ dist/
 .DS_Store
 *.mp4
 fiverr-*.jpg
+.vercel
+.env*

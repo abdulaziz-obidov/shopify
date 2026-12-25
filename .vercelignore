@@ -1,0 +1,9 @@
+*.mp4
+fiverr-*.jpg
+server/.env
+dashboard/node_modules
+.git
+Dockerfile
+docker/
+.dockerignore
+railway.json
