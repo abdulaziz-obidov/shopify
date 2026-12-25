@@ -9,11 +9,14 @@ import {
 import { MAX_CHAT_MESSAGE_LENGTH, validateChatMessage } from '../routes/api.js';
 import {
   extractNumericVariantId,
+  isSellableProduct,
   normalizeGraphQLProduct,
   normalizeRestWebhookProduct,
   normalizeShopDomain,
   verifyShopifyWebhookHmac,
 } from '../services/shopify.js';
+import { formatStorePolicies } from '../services/ai.js';
+import { getSyncIntervalMinutes } from '../services/sync.js';
 
 function createMockRes() {
   return {
@@ -111,6 +114,41 @@ describe('Shopify helpers', () => {
     assert.equal(product.variants[0].id, 'gid://shopify/ProductVariant/901');
   });
 
+  it('isSellableProduct accepts only active, already published products', () => {
+    const now = Date.parse('2026-12-25T00:00:00Z');
+    const past = '2026-01-01T00:00:00Z';
+    const graphql = (status, publishedAt) =>
+      isSellableProduct(normalizeGraphQLProduct({ id: 'x', status, publishedAt }), now);
+    const webhook = (status, published_at) =>
+      isSellableProduct(normalizeRestWebhookProduct({ id: 1, status, published_at }), now);
+
+    assert.equal(graphql('ACTIVE', past), true);
+    assert.equal(webhook('active', past), true);
+    for (const status of ['DRAFT', 'ARCHIVED', 'UNLISTED', undefined]) {
+      assert.equal(graphql(status, past), false);
+      assert.equal(webhook(status?.toLowerCase(), past), false);
+    }
+    assert.equal(graphql('ACTIVE', null), false);
+    assert.equal(graphql('ACTIVE', '2027-01-01T00:00:00Z'), false);
+  });
+
+  it('getSyncIntervalMinutes applies default, off switch and bounds', () => {
+    assert.equal(getSyncIntervalMinutes(''), 15);
+    assert.equal(getSyncIntervalMinutes('abc'), 15);
+    assert.equal(getSyncIntervalMinutes('0'), 0);
+    assert.equal(getSyncIntervalMinutes('0.1'), 1);
+    assert.equal(getSyncIntervalMinutes('30'), 30);
+    assert.equal(getSyncIntervalMinutes('999999'), 1440);
+  });
+
+  it('formatStorePolicies passes merchant text or states nothing is known', () => {
+    assert.equal(
+      formatStorePolicies('Returns: 14 days\\nShipping: 2 days'),
+      'STORE POLICIES:\nReturns: 14 days\nShipping: 2 days'
+    );
+    assert.match(formatStorePolicies('  '), /None provided/);
+  });
+
   it('verifyShopifyWebhookHmac validates authentic signatures and rejects tampering', () => {
     const secret = 'shpss_test_secret';
     const rawBody = Buffer.from(JSON.stringify({ id: 123, title: 'Test' }));
@@ -130,6 +168,7 @@ describe('Shopify helpers', () => {
 
 describe('Security middleware & validation', () => {
   const originalKey = process.env.ADMIN_API_KEY;
+  const originalDisabled = process.env.ADMIN_AUTH_DISABLED;
 
   afterEach(() => {
     if (originalKey === undefined) {
@@ -137,10 +176,28 @@ describe('Security middleware & validation', () => {
     } else {
       process.env.ADMIN_API_KEY = originalKey;
     }
+    if (originalDisabled === undefined) {
+      delete process.env.ADMIN_AUTH_DISABLED;
+    } else {
+      process.env.ADMIN_AUTH_DISABLED = originalDisabled;
+    }
   });
 
-  it('requireAdminAuth passes through when ADMIN_API_KEY is unset', () => {
+  it('requireAdminAuth rejects everyone when ADMIN_API_KEY is unset', () => {
     delete process.env.ADMIN_API_KEY;
+    delete process.env.ADMIN_AUTH_DISABLED;
+    const res = createMockRes();
+    let called = false;
+    requireAdminAuth({ headers: { 'x-admin-key': 'anything' } }, res, () => {
+      called = true;
+    });
+    assert.equal(called, false);
+    assert.equal(res.statusCode, 401);
+  });
+
+  it('requireAdminAuth opens only with an explicit ADMIN_AUTH_DISABLED=true', () => {
+    delete process.env.ADMIN_API_KEY;
+    process.env.ADMIN_AUTH_DISABLED = 'true';
     assert.equal(isAdminAuthEnabled(), false);
     let called = false;
     requireAdminAuth({ headers: {} }, createMockRes(), () => {
@@ -151,6 +208,7 @@ describe('Security middleware & validation', () => {
 
   it('requireAdminAuth enforces x-admin-key and Bearer tokens when set', () => {
     process.env.ADMIN_API_KEY = 'super-secret-admin-key';
+    process.env.ADMIN_AUTH_DISABLED = 'true';
     assert.equal(isAdminAuthEnabled(), true);
 
     const resUnauthorized = createMockRes();

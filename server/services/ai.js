@@ -26,6 +26,9 @@ Guidelines:
 - ONLY recommend products that appear in the provided CATALOG, using their exact "shopify_id" values.
 - Recommend at most 4 relevant products in "recommendedProductIds".
 - Prioritize in-stock items (stock > 0) when customers ask what is available or ready to ship.
+- Answer questions about shipping, delivery, returns, refunds, warranty, payment, discounts or store contact details ONLY from STORE POLICIES. If the answer is not there, say you don't have that information and suggest contacting the store directly. Never guess or give "standard" terms.
+- Describe products only with facts from the CATALOG. Never invent materials, quality, features or suitability.
+- RECENT CONVERSATION may contain earlier mistakes. If it conflicts with STORE POLICIES or the CATALOG, trust those and correct it.
 - If the catalog is empty or no product matches, explain clearly and return an empty "recommendedProductIds" array.`;
 
 function getClient() {
@@ -65,6 +68,21 @@ function formatCatalog(products = []) {
   });
 
   return `CATALOG (${compact.length} products):\n${JSON.stringify(compact)}`;
+}
+
+const MAX_STORE_POLICIES_LENGTH = 4000;
+
+/**
+ * Merchant-written policy text (STORE_POLICIES), the assistant's only source for store terms.
+ */
+export function formatStorePolicies(policies = process.env.STORE_POLICIES) {
+  const text = String(policies || '')
+    .replace(/\\n/g, '\n')
+    .trim()
+    .slice(0, MAX_STORE_POLICIES_LENGTH);
+  return text
+    ? `STORE POLICIES:\n${text}`
+    : 'STORE POLICIES: None provided. You do not know any store terms.';
 }
 
 function formatHistory(history = []) {
@@ -171,6 +189,7 @@ export async function generateAssistantResponse({
 
   const prompt = [
     formatCatalog(products),
+    formatStorePolicies(),
     formatHistory(history),
     `LATEST CUSTOMER MESSAGE:\n${message}`,
   ].join('\n\n');

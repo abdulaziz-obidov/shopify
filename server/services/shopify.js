@@ -53,6 +53,16 @@ export function verifyShopifyWebhookHmac(rawBody, hmacHeader, secret) {
   return crypto.timingSafeEqual(computedBuf, providedBuf);
 }
 
+/**
+ * True when customers can buy the product on the online store: ACTIVE and already published.
+ * Drafts, archived, unlisted and unpublished products must never reach the assistant.
+ */
+export function isSellableProduct(product, now = Date.now()) {
+  if (String(product?.status || '').toUpperCase() !== 'ACTIVE') return false;
+  const publishedAt = Date.parse(product.published_at || '');
+  return Number.isFinite(publishedAt) && publishedAt <= now;
+}
+
 function selectPrimaryVariant(variants = []) {
   if (!Array.isArray(variants) || variants.length === 0) return null;
   return variants.find((v) => v.inventory_quantity > 0) || variants[0];
@@ -86,6 +96,8 @@ export function normalizeGraphQLProduct(node = {}) {
     shopify_id: node.id,
     title: node.title || 'Untitled Product',
     handle: node.handle || '',
+    status: node.status || null,
+    published_at: node.publishedAt || null,
     description: node.description || '',
     price: primaryVariant?.price ?? 0,
     image_url: node.featuredImage?.url ?? null,
@@ -126,6 +138,8 @@ export function normalizeRestWebhookProduct(payload = {}) {
     shopify_id: `gid://shopify/Product/${productId}`,
     title: payload.title || 'Untitled Product',
     handle: payload.handle || '',
+    status: payload.status || null,
+    published_at: payload.published_at || null,
     description: plainDescription,
     price: primaryVariant?.price ?? 0,
     image_url: payload.image?.src ?? payload.images?.[0]?.src ?? null,
@@ -223,6 +237,8 @@ const PRODUCTS_QUERY = `
         id
         title
         handle
+        status
+        publishedAt
         description
         featuredImage {
           url

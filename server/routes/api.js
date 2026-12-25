@@ -8,11 +8,14 @@ import {
   getRecentSessionMessages,
   query as dbQuery,
   saveChatMessage,
-  upsertProducts,
 } from '../db/index.js';
-import { isAdminAuthEnabled, requireAdminAuth } from '../middleware/auth.js';
+import {
+  isAdminAuthEnabled,
+  isAdminKeyConfigured,
+  requireAdminAuth,
+} from '../middleware/auth.js';
 import { generateAssistantResponse } from '../services/ai.js';
-import { fetchShopifyProducts } from '../services/shopify.js';
+import { syncCatalog } from '../services/sync.js';
 
 export const MAX_CHAT_MESSAGE_LENGTH = 500;
 
@@ -60,18 +63,15 @@ router.get('/health', async (_req, res) => {
 });
 
 router.get('/auth-status', (_req, res) => {
-  res.json({ protected: isAdminAuthEnabled() });
+  res.json({
+    protected: isAdminAuthEnabled(),
+    configured: isAdminKeyConfigured(),
+  });
 });
 
 router.post('/sync-products', requireAdminAuth, async (_req, res, next) => {
   try {
-    const shopifyProducts = await fetchShopifyProducts();
-    const { products, deletedCount } = await upsertProducts(shopifyProducts);
-    res.json({
-      syncedCount: shopifyProducts.length,
-      deletedCount,
-      products,
-    });
+    res.json(await syncCatalog());
   } catch (error) {
     next(error);
   }

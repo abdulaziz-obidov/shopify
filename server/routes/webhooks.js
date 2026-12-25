@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import {
   deleteProductByShopifyId,
-  upsertProducts,
   upsertSingleProduct,
 } from '../db/index.js';
 import {
-  fetchShopifyProducts,
+  isSellableProduct,
   normalizeRestWebhookProduct,
   verifyShopifyWebhookHmac,
 } from '../services/shopify.js';
+import { syncCatalog } from '../services/sync.js';
 
 const router = Router();
 
@@ -39,10 +39,16 @@ router.use(verifyWebhookMiddleware);
 router.post('/products-update', async (req, res, next) => {
   try {
     const normalized = normalizeRestWebhookProduct(req.body);
+    if (!isSellableProduct(normalized)) {
+      const deleted = await deleteProductByShopifyId(normalized.shopify_id);
+      return res
+        .status(200)
+        .json({ ok: true, deleted, shopify_id: normalized.shopify_id });
+    }
     await upsertSingleProduct(normalized);
-    res.status(200).json({ ok: true, shopify_id: normalized.shopify_id });
+    return res.status(200).json({ ok: true, shopify_id: normalized.shopify_id });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 
@@ -63,11 +69,9 @@ router.post('/products-delete', async (req, res, next) => {
 router.post('/inventory-update', (_req, res) => {
   // Respond immediately so Shopify doesn't retry while GraphQL refreshes inventory levels.
   res.status(200).json({ ok: true, queued: true });
-  fetchShopifyProducts()
-    .then((products) => upsertProducts(products))
-    .catch((err) => {
-      console.error('[Webhook inventory-update sync failed]', err.message);
-    });
+  syncCatalog().catch((err) => {
+    console.error('[Webhook inventory-update sync failed]', err.message);
+  });
 });
 
 export default router;

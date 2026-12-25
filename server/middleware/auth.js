@@ -4,11 +4,17 @@ function sha256(value) {
   return crypto.createHash('sha256').update(String(value)).digest();
 }
 
+export function isAdminKeyConfigured() {
+  return Boolean(process.env.ADMIN_API_KEY?.trim());
+}
+
 /**
- * Returns true when ADMIN_API_KEY is configured and admin endpoints must be authenticated.
+ * Admin endpoints expose customer conversations, so they are protected by default, even when
+ * ADMIN_API_KEY is missing. Only an explicit ADMIN_AUTH_DISABLED=true (local development)
+ * opens them, and a configured key always wins over that flag.
  */
 export function isAdminAuthEnabled() {
-  return Boolean(process.env.ADMIN_API_KEY?.trim());
+  return isAdminKeyConfigured() || process.env.ADMIN_AUTH_DISABLED?.trim() !== 'true';
 }
 
 /**
@@ -35,8 +41,8 @@ function extractAdminKeyFromRequest(req) {
 }
 
 /**
- * Express middleware protecting merchant admin endpoints when ADMIN_API_KEY is set.
- * Keeps endpoints open when ADMIN_API_KEY is unset for seamless public demo usage.
+ * Express middleware protecting merchant admin endpoints. Rejects every request when
+ * ADMIN_API_KEY is unset, unless ADMIN_AUTH_DISABLED=true.
  */
 export function requireAdminAuth(req, res, next) {
   if (!isAdminAuthEnabled()) {

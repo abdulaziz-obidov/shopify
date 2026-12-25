@@ -36,6 +36,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState(null);
   const [authProtected, setAuthProtected] = useState(false);
+  const [keyConfigured, setKeyConfigured] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
   const [adminKeyInput, setAdminKeyInput] = useState(() => getStoredAdminKey());
   const [authError, setAuthError] = useState('');
@@ -45,6 +46,7 @@ export default function App() {
     try {
       const authStatus = await getAuthStatus().catch(() => ({ protected: false }));
       setAuthProtected(Boolean(authStatus.protected));
+      setKeyConfigured(authStatus.configured !== false);
 
       const [productsRes, analyticsRes] = await Promise.all([
         getProducts(),
@@ -108,11 +110,15 @@ export default function App() {
       setAnalytics(analyticsRes);
       const removedNote =
         result.deletedCount > 0
-          ? ` Removed ${result.deletedCount} deleted item(s).`
+          ? ` Removed ${result.deletedCount} item(s) no longer on sale.`
+          : '';
+      const skippedNote =
+        result.skippedCount > 0
+          ? ` Skipped ${result.skippedCount} draft, archived or unpublished item(s).`
           : '';
       setBanner({
         type: 'success',
-        text: `Synced ${result.syncedCount} product(s) from Shopify into PostgreSQL.${removedNote}`,
+        text: `Synced ${result.syncedCount} product(s) from Shopify into PostgreSQL.${removedNote}${skippedNote}`,
       });
     } catch (error) {
       if (error.status === 401) {
@@ -219,7 +225,13 @@ export default function App() {
                   placeholder="Enter ADMIN_API_KEY..."
                   autoFocus
                 />
-                {authError && (
+                {!keyConfigured && (
+                  <div style={{ fontSize: 12.5, color: 'var(--red)' }}>
+                    ADMIN_API_KEY is not set on the server. Add it to the server&apos;s environment
+                    variables and restart to unlock the dashboard.
+                  </div>
+                )}
+                {keyConfigured && authError && (
                   <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{authError}</div>
                 )}
                 <button

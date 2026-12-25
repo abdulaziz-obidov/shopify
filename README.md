@@ -14,9 +14,10 @@ aura-ai-assistant/
 │   │   ├── schema.sql        # PostgreSQL schema (products + variants JSONB, chat_messages)
 │   │   └── index.js          # pg Pool, auto-migration, 60s catalog cache, stale product pruning
 │   ├── middleware/
-│   │   └── auth.js           # Optional ADMIN_API_KEY guard & ALLOWED_ORIGINS CORS checker
+│   │   └── auth.js           # ADMIN_API_KEY guard (locked by default) & ALLOWED_ORIGINS CORS checker
 │   ├── services/
 │   │   ├── shopify.js        # Shopify Client Credentials Grant, 2026-10 multi-variant GraphQL & HMAC
+│   │   ├── sync.js           # Non-overlapping catalog sync & automatic schedule
 │   │   └── ai.js             # @google/genai structured JSON engine with retry & fallback models
 │   ├── routes/
 │   │   ├── api.js            # /api/sync-products, /api/products, /api/chat (rate-limited), /api/analytics
@@ -94,7 +95,10 @@ Open `http://localhost:5173` in your browser, click **Sync Shopify Products**, a
 | `SHOPIFY_WEBHOOK_SECRET` | No | Webhook signing secret (falls back to `SHOPIFY_CLIENT_SECRET`) |
 | `GEMINI_API_KEY` | Yes | Google Gemini API key |
 | `GEMINI_MODEL` | No | Primary model (default `gemini-3.5-flash-lite`; falls back to `gemini-3.5-flash`, `gemini-3.6-flash`) |
-| `ADMIN_API_KEY` | No | When set, protects `/api/sync-products`, `/api/products`, and `/api/analytics` (`x-admin-key` or `Bearer` token) and enables the Dashboard sign-in screen |
+| `ADMIN_API_KEY` | Yes | Password for the dashboard. Protects `/api/sync-products`, `/api/products`, and `/api/analytics` (`x-admin-key` or `Bearer` token). While unset, these endpoints reject every request |
+| `ADMIN_AUTH_DISABLED` | No | Local development only: `true` leaves admin endpoints open when `ADMIN_API_KEY` is empty |
+| `STORE_POLICIES` | Recommended | Shipping, returns and contact text (`\n` for new lines, max 4000 chars). The assistant is told to answer store-terms questions only from this |
+| `SYNC_INTERVAL_MINUTES` | No | Automatic catalog sync on startup and every N minutes (default `15`, `0` disables) |
 | `ALLOWED_ORIGINS` | No | Comma-separated CORS origins (e.g. `https://store.myshopify.com,https://your-app.onrender.com`). Open when unset |
 | `CHAT_RATE_LIMIT_MAX` | No | Max `/api/chat` requests per IP per minute (default `20`) |
 
@@ -106,11 +110,11 @@ Open `http://localhost:5173` in your browser, click **Sync Shopify Products**, a
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Verifies backend and PostgreSQL connectivity |
 | `GET` | `/api/auth-status` | Public | Reports whether `ADMIN_API_KEY` protection is enabled |
-| `POST` | `/api/sync-products` | Admin | Syncs up to 20 variants/product from Shopify GraphQL (`2026-10`) and prunes deleted items |
+| `POST` | `/api/sync-products` | Admin | Syncs up to 20 variants/product from Shopify GraphQL (`2026-10`). Only active products published to the online store are kept |
 | `GET` | `/api/products` | Admin | Lists synced products from PostgreSQL |
 | `POST` | `/api/chat` | Rate-limited | Accepts `{ sessionId, message }` (max 500 chars), queries Gemini, saves history, returns `{ sessionId, reply, products }` |
 | `GET` | `/api/analytics` | Admin | Returns `{ totalProducts, totalSessions, totalMessages, recentMessages }` |
-| `POST` | `/api/webhooks/shopify/products-update` | HMAC | Upserts an updated/created Shopify product in real time |
+| `POST` | `/api/webhooks/shopify/products-update` | HMAC | Upserts an updated/created product in real time, or removes it when it is no longer on sale |
 | `POST` | `/api/webhooks/shopify/products-delete` | HMAC | Deletes a removed Shopify product from PostgreSQL |
 | `POST` | `/api/webhooks/shopify/inventory-update` | HMAC | Queues a background inventory/catalog refresh |
 | `GET` | `/widget.js` | Public | Serves the embeddable Shadow DOM storefront widget |
